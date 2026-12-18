@@ -6,8 +6,6 @@ Analysis code accompanying the manuscript:
 
 This repository contains the benchmark analysis scripts used to generate the tables, figures, and statistical analyses reported in the manuscript and its Supplementary Information.
 
-**Manuscript status:** Submitted to *npj Digital Medicine*.
-
 ---
 
 ## Associated manuscript
