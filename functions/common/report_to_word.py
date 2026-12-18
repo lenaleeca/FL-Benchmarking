@@ -1765,8 +1765,8 @@ def save_analysis_report_to_word(
                 "The Centralised row reports pooled held-out performance on all "
                 "sites' held-out records combined, standardised using the pooled "
                 "training mean and SD. "
-                "Site-level centralised performance is evaluated using "
-                "the corresponding site's training mean and SD (site standardisation). "
+                "Site-level centralised performance uses each site's training mean and SD "
+                "(site standardisation) unless the analysis was run with FL_CENTRAL_SITE_STANDARDISATION=model. "
             )
 
             cross_site_summary_df = (
@@ -2071,8 +2071,8 @@ def save_analysis_report_to_word(
                     "The Centralised row reports pooled held-out performance on all "
                     "sites' held-out records combined, standardised using the pooled "
                     "training mean and SD. "
-                    "Site-level centralised performance is evaluated using "
-                    "the corresponding site's training mean and SD (site standardisation). "
+                    "Site-level centralised performance uses each site's training mean and SD "
+                    "(site standardisation) unless the analysis was run with FL_CENTRAL_SITE_STANDARDISATION=model. "
                 )
 
                 secondary_summary_df = (
