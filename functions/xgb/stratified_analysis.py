@@ -10,6 +10,7 @@ from functions.xgb.prepare_input import (
 )
 from functions.xgb.evaluation import evaluate_model_on_csv
 from functions.common.path_config import site_dir_from_root_or_map
+from functions.common import central_input
 
 
 STRATA = [
@@ -363,6 +364,7 @@ def run_stratified_analysis(
     best_round,
     central_booster,
     central_model_path,
+    central_scaler,
     local_models,
     fl_booster,
     fl_model_path,
@@ -370,6 +372,8 @@ def run_stratified_analysis(
     age_col,
     sex_col,
     raw_csv_by_site=None,
+    reuse_saved_strata=False,
+    central_site_standardisation="site",
     verbose=True,
 ):
     """
@@ -385,6 +389,15 @@ def run_stratified_analysis(
     In both cases, row_id membership is created from the strata source, and
     those row_ids are used to subset the scaled test partition. The evaluated
     stratified CSVs therefore remain scaled/model-ready.
+
+    reuse_saved_strata:
+        If True, the stratum files already saved in each site's
+        partitions/stratified folder are used as they are (no raw CSV needed).
+
+    central_site_standardisation:
+        "site" (default): all three models use the site-standardised stratum files (the same
+        input). "model": the centralised model gets the same stratum records standardised with its
+        own training mean/SD (central_scaler).
     """
     if results_root_dir is not None:
         results_root_dir = Path(results_root_dir)
@@ -403,7 +416,9 @@ def run_stratified_analysis(
 
         scaled_heldout_csv = get_test_partition_csv(site_dir)
 
-        if raw_csv_by_site is not None:
+        if reuse_saved_strata:
+            strata_source_csv = None
+        elif raw_csv_by_site is not None:
             strata_source_csv = raw_csv_by_site.get(str(site_id))
 
             if strata_source_csv is None:
@@ -418,24 +433,48 @@ def run_stratified_analysis(
         else:
             strata_source_csv = get_test_partition_raw_csv(site_dir)
 
-        if verbose:
-            print(f"\nPreparing stratified held-out CSVs for site {site_id}")
-            print(f"  site folder     : {site_dir}")
-            print(f"  scaled test CSV : {scaled_heldout_csv}")
-            print(f"  strata source   : {strata_source_csv}")
+        if reuse_saved_strata:
+            if verbose:
+                print(f"\nUsing the saved stratified held-out CSVs of site {site_id}: {site_dir}")
+        else:
+            if verbose:
+                print(f"\nPreparing stratified held-out CSVs for site {site_id}")
+                print(f"  site folder     : {site_dir}")
+                print(f"  scaled test CSV : {scaled_heldout_csv}")
+                print(f"  strata source   : {strata_source_csv}")
 
-        prepare_stratified_heldout_csvs(
-            scaled_heldout_csv=scaled_heldout_csv,
-            strata_source_csv=strata_source_csv,
-            site_dir=site_dir,
-            age_col=age_col,
-            sex_col=sex_col,
-        )
+            prepare_stratified_heldout_csvs(
+                scaled_heldout_csv=scaled_heldout_csv,
+                strata_source_csv=strata_source_csv,
+                site_dir=site_dir,
+                age_col=age_col,
+                sex_col=sex_col,
+            )
 
         if verbose:
             print(f"\nRunning stratified evaluation for site {site_id}")
 
         datasets = get_stratified_site_datasets(site_dir)
+
+        # central_site_standardisation="model": the centralised model gets the same stratum
+        # records standardised with its own training mean/SD.
+        central_datasets = dict(datasets)
+        if central_site_standardisation == "model":
+            central_dir = Path(output_dir) / central_input.CENTRAL_INPUT_DIR
+            central_heldout_csv = central_input.write_central_heldout_csv(
+                site_dir=site_dir,
+                scaler=central_scaler,
+                out_csv=central_dir / f"site_{site_id}_heldout_central_standardised.csv",
+            )
+            central_datasets = {
+                name: central_input.subset_by_row_ids(
+                    source_csv=central_heldout_csv,
+                    row_id_csv=path,
+                    out_csv=central_dir / "stratified" / f"site_{site_id}"
+                    / f"test_partition_central_standardised_{name}.csv",
+                )
+                for name, path in datasets.items()
+            }
 
         models = build_stratified_models_for_site(
             site_id=site_id,
@@ -463,10 +502,12 @@ def run_stratified_analysis(
                         f"{model_type} model, site {site_id}"
                     )
 
+                eval_csv = central_datasets[dataset_name] if model_type == "central" else csv_path
+
                 metrics = evaluate_model_on_csv(
                     booster=model_info["booster"],
                     model_path=model_info["model_path"],
-                    csv_path=csv_path,
+                    csv_path=eval_csv,
                     site_id=site_id,
                     model_type=model_type,
                     dataset_name=dataset_name,
@@ -478,6 +519,11 @@ def run_stratified_analysis(
                 metrics["model_round"] = model_info.get("model_round")
                 metrics["model_kind"] = model_info.get("model_kind")
                 metrics["loaded_from"] = model_info.get("loaded_from", pd.NA)
+                metrics["standardisation"] = (
+                    central_input.STANDARDISATION_CENTRAL
+                    if model_type == "central" and central_site_standardisation == "model"
+                    else central_input.STANDARDISATION_SITE
+                )
 
                 stratified_metrics_rows.append(metrics)
 

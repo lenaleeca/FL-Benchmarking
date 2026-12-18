@@ -10,7 +10,6 @@ are excluded from the main training-time summary because they are considered
 secondary or sensitivity analyses.
 
 Input format
-------------
 The input CSV must contain the following columns:
 
     Name
@@ -46,7 +45,6 @@ The input CSV must contain the following columns:
 Other columns may be present in the CSV but are ignored.
 
 Output
-------
 A CSV containing total training time grouped by:
 
     Project

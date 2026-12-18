@@ -1,0 +1,77 @@
+{
+  "title": "FL-Benchmarking: analysis code for the federated, centralised and local learning benchmark",
+  "upload_type": "software",
+  "version": "1.1.0",
+  "license": "Apache-2.0",
+  "description": "Downstream analysis code for the manuscript 'Federated versus centralised learning across clinical prediction tasks: fidelity to local model performance and transportability' (npj Digital Medicine, under review). The code produces the manuscript tables, figures and statistical analyses from outputs of the completed experiments. It contains no patient-level data and does not include the proprietary FedEMR.ai platform used to run federated training.",
+  "creators": [
+    {
+      "name": "Li, Na",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "Pan, Jie",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "Nguyen, Huong Quynh",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "Garland, Allan",
+      "affiliation": "University of Manitoba"
+    },
+    {
+      "name": "Virani, Adam",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "Riazi, Kiarash",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "D'Souza, Adam",
+      "affiliation": "Health Shared Services, Calgary"
+    },
+    {
+      "name": "Lee, Seungwon",
+      "affiliation": "Health Shared Services, Calgary"
+    },
+    {
+      "name": "Price, Robb",
+      "affiliation": "University of Calgary"
+    },
+    {
+      "name": "Thavorn, Kednapa",
+      "affiliation": "Ottawa Hospital Research Institute"
+    },
+    {
+      "name": "Ziegler, Jennifer",
+      "affiliation": "University of Manitoba"
+    },
+    {
+      "name": "Dodek, Peter",
+      "affiliation": "University of British Columbia"
+    },
+    {
+      "name": "Ravani, Pietro",
+      "affiliation": "University of Calgary"
+    }
+  ],
+  "keywords": [
+    "federated learning",
+    "clinical prediction",
+    "electronic health records",
+    "XGBoost",
+    "benchmarking",
+    "external validation"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/lenaleeca/FL-Benchmarking",
+      "relation": "isSupplementTo",
+      "resource_type": "software"
+    }
+  ],
+  "access_right": "open"
+}

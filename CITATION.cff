@@ -1,0 +1,55 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the manuscript and this archive."
+title: "FL-Benchmarking: analysis code for the federated, centralised and local learning benchmark"
+version: 1.1.0
+date-released: 2026-12-17
+license: Apache-2.0
+repository-code: "https://github.com/lenaleeca/FL-Benchmarking"
+authors:
+  - family-names: Li
+    given-names: Na
+    affiliation: "University of Calgary"
+  - family-names: Pan
+    given-names: Jie
+    affiliation: "University of Calgary"
+  - family-names: Nguyen
+    given-names: Huong Quynh
+    affiliation: "University of Calgary"
+  - family-names: Garland
+    given-names: Allan
+    affiliation: "University of Manitoba"
+  - family-names: Virani
+    given-names: Adam
+    affiliation: "University of Calgary"
+  - family-names: Riazi
+    given-names: Kiarash
+    affiliation: "University of Calgary"
+  - family-names: "D'Souza"
+    given-names: Adam
+    affiliation: "Health Shared Services, Calgary"
+  - family-names: Lee
+    given-names: Seungwon
+    affiliation: "Health Shared Services, Calgary"
+  - family-names: Price
+    given-names: Robb
+    affiliation: "University of Calgary"
+  - family-names: Thavorn
+    given-names: Kednapa
+    affiliation: "Ottawa Hospital Research Institute"
+  - family-names: Ziegler
+    given-names: Jennifer
+    affiliation: "University of Manitoba"
+  - family-names: Dodek
+    given-names: Peter
+    affiliation: "University of British Columbia"
+  - family-names: Ravani
+    given-names: Pietro
+    affiliation: "University of Calgary"
+preferred-citation:
+  type: article
+  title: "Federated versus centralised learning across clinical prediction tasks: fidelity to local model performance and transportability"
+  journal: "npj Digital Medicine"
+  authors:
+    - family-names: Li
+      given-names: Na
+    - name: "et al."

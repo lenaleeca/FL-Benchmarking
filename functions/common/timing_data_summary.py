@@ -1,7 +1,10 @@
 """
-Timing and data-transfer summary helpers.
+Extract and summarise training time and data-transfer metrics for federated
+learning analysis reports.
+
+Select the appropriate extraction method based on the algorithm:
 - algorithm_name == "xgb_hist_agg" uses XGB Hist Agg extraction.
-- any other algorithm_name uses non-XGB-Hist-Agg extraction.
+- Other algorithm_name uses non-XGB-Hist-Agg extraction.
 
 """
 

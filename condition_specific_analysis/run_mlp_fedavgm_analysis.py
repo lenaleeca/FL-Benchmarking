@@ -1,41 +1,48 @@
 """
-Run the Sepsis MLP FedAvg analysis using the shared FL analysis executor.
+Run the MLP FedAvgM analysis using the shared FL analysis executor.
 
-This condition-specific script supplies Sepsis paths and analysis settings to
+This condition-specific script supplies manually configured file paths and analysis settings to
 ``functions.executor.run_analysis()``. With ``model_family="mlp"`` and
 ``algorithm_name="tabnn_fedavgm"``, the executor uses the MLP-specific
-loading, evaluation, stratified, and leave-site-out modules together with
-shared reporting and comparison functions.
+loading and evaluation modules together with shared reporting and comparison functions.
+
+The current configuration uses Sepsis as an example. The script can also
+be used for other clinical tasks (AMI and Diabetes) by manually updating
+the cohort-specific paths, model filenames, site identifiers, and
+analysis settings. Each clinical task must be configured and run
+separately.
 
 Inputs
-------
-The pipeline requires paths to:
-- FL site result directories (FedEMRai output).
-- The FL server result directory (FedEMRai output).
-- Centralised model results (FedEMRai output).
-- Independently trained local model results (FedEMRai output).
-- Optional raw site-level CSV files for stratified analysis.
-- Optional leave-site-out FL and centralised result directories (FedEMRai output).
-- Optional pooled central-model performance values (FedEMRai output).
+This script requires paths to:
+- FL site result directories (FedEMR.ai output).
+- The FL server result directory (FedEMR.ai output).
+- Independently trained local model results (FedEMR.ai output).
+- Directory containing the selected centralised model checkpoint and its
+  corresponding pooled training standardisation parameters (mean and SD),
+  including both filenames, as packaged by package_central_models.py
+  (step "central").
 
+Evaluation (all models use the same fixed held-out records: each site's 15% held-out
+partition, seed 1111, as in manuscript Table 1)
+    Site level            every model (local, FL, centralised) gets the same input: the site's
+                          held-out records standardised with the site's training mean/SD.
+    Pooled (centralised)  all sites' held-out records combined, standardised with the pooled
+                          training mean/SD.
+                              
 Outputs
--------
-A timestamped analysis folder is created under ``output_root_dir`` containing:
-- Primary held-out performance metrics and prediction CSV files.
-- Secondary analysis outputs, when enabled.
-- Paired within-site differences in AUC and Brier score with 95% confidence
-  intervals.
-- Leave-site-out and fidelity / transportability results, when enabled.
-- Stratified analysis outputs, when enabled.
-- FL training-time and data-transfer summaries, when enabled.
-- Validation-AUC figures in PNG/PDF format.
-- A Word report containing the main analysis tables and figures.
+A timestamped analysis folder is created under the manually configured
+output_root_dir:
+    <OUTPUT_DIR>/<algorithm_name>_analysis_<timestamp>/
+        heldout_eval/   metrics and prediction CSVs (patient-level: keep on this computer),
+                        central_model_inputs/, heldout_primary_central_pooled_metrics.csv,
+                        paired_within_site_differences.csv.
+        <algorithm_name>_analysis_report_<timestamp>.docx
 
 Run
----
-Navigate to the .venv directory of your project, then run in the terminal by:
-    python "path to this script"
-    Example:python "C:\\path\\to\\run_mlp_fedavgm_analysis.py"
+Manually configure the script for the selected clinical task, activate
+the project's virtual environment, and run from the repository root:
+
+    python condition_specific_analysis/run_mlp_fedavgm_analysis.py
 """
 import sys
 import pandas as pd
@@ -49,6 +56,10 @@ FUNCTIONS_DIR = Path(r"C:\path\to\FL-Benchmarking")
 FL_RESULTS_ROOT = Path(
     r"C:\path\to\federated_learning_result"
 )
+
+# File path for centralised models and their standardisation for this cohort
+# (output of package_central_models.py, step central).
+CENTRAL_MODELS_DIR = Path(r"C:\path\to\Sepsis\central_selected_models")
 
 OUTPUT_DIR = Path(r"C:\path\to\analysis_outputs")
 
@@ -80,7 +91,10 @@ out = run_analysis(
     server_results_dir=FL_RESULTS_ROOT / "mlp_fedavgm" / "server_run_tabnn_fedavgm_20260528_183403",
 
     
-    central_results_dir=FL_RESULTS_ROOT / "mlp_central" / "site-aa68-07_tabnn_fedavg_20260529_195857",
+    # Centralised model (trained on the combined site-level training
+    # partitions) and its training mean/SD.
+    central_results_dir=CENTRAL_MODELS_DIR / "ASE_tabnn_central_round_0_epoch_6_19112026.pt",
+    central_scaler_params=CENTRAL_MODELS_DIR / "scaler_params_mlp.json",
 
     local_results_dirs={
         "1": FL_RESULTS_ROOT / "mlp_local" / "site_1" / "site-aa68-01_tabnn_fedavg_20260529_230147",
@@ -92,17 +106,9 @@ out = run_analysis(
     # MLP-specific arguments.
     # Use label_col="ase01" if the outcome is a named column and not the first column.
     label_col="ase01",
-    
-    # Central model result on pooled held out data
-    central_pooled_results_df = pd.DataFrame([{
-        "auc": 0.9713,
-        "brier": 0.0532,
-        "auprc": 0.8648,
-    }]),
 
     # Timing/data summary.
     include_timing_data_summary=True,
-    strict_timing_data_summary=False,
 
     # Secondary analysis.
     secondary_analysis=True,

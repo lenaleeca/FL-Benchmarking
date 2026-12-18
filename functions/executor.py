@@ -17,12 +17,18 @@ The pipeline requires paths to:
 - Independently trained local model results (FedEMRai output).
 - Optional raw site-level CSV files for stratified analysis.
 - Optional leave-site-out FL and centralised result directories (FedEMRai output).
--
+
+Every model is evaluated on the same fixed site-level held-out records (each site's 15% held-out
+partition). Site-level results: the site's held-out records standardised with the site's training
+mean/SD, the same input for the local, FL and centralised models (central_site_standardisation=
+"site", default; "model" applies the centralised model's own training mean/SD instead). Pooled
+result of the centralised model: all sites' held-out records combined, standardised with the
+pooled training mean/SD (functions/common/central_input.py).
+
 Outputs
 -------
 A timestamped analysis folder is created under ``output_root_dir`` containing:
 - Primary held-out performance metrics and prediction CSV files.
-- Pooled centralised test performance metrics and predictions.
 - Secondary analysis outputs, when enabled.
 - Paired within-site differences in AUC and Brier score with 95% confidence
   intervals.
@@ -51,6 +57,7 @@ from functions.common.path_config import (
 )
 from functions.common.report_to_word import save_analysis_report_to_word
 from functions.common.timing_data_summary import collect_timing_data_summary
+from functions.common import central_input
 
 
 SUPPORTED_MODEL_FAMILIES = {"xgb", "mlp", "lr"}
@@ -274,6 +281,9 @@ def _evaluate_one_model(
     return metrics
 
 
+CENTRAL_SITE_STANDARDISATION = ("site", "model")
+
+
 def evaluate_heldout_all_sites(
     *,
     model_family,
@@ -289,8 +299,11 @@ def evaluate_heldout_all_sites(
     fl_model=None,
     fl_models_by_site=None,
     label_col=None,
+    central_site_standardisation="site",
     verbose=True,
 ):
+    if central_site_standardisation not in CENTRAL_SITE_STANDARDISATION:
+        raise ValueError(f"central_site_standardisation must be one of {CENTRAL_SITE_STANDARDISATION}.")
     rows = []
 
     for site_id in site_ids:
@@ -315,6 +328,22 @@ def evaluate_heldout_all_sites(
         )
 
         for model_type, model_info in models.items():
+            if model_type == "central" and central_site_standardisation == "model":
+                # Same held-out records, standardised with the centralised model's own
+                # training mean/SD (not the site's).
+                csv_path = central_input.write_central_heldout_csv(
+                    site_dir=fl_site_dir,
+                    scaler=model_info["scaler"],
+                    out_csv=Path(output_dir) / central_input.CENTRAL_INPUT_DIR
+                    / f"site_{site_id}_heldout_central_standardised.csv",
+                )
+                standardisation = central_input.STANDARDISATION_CENTRAL
+                scaler_path = model_info["scaler"]["path"]
+            else:
+                csv_path = heldout_csv
+                standardisation = central_input.STANDARDISATION_SITE
+                scaler_path = str(Path(heldout_csv).parent / "scaler_params.json")
+
             if verbose:
                 print(f"\nProcessing {model_type} model on site {site_id}, dataset={dataset_name}")
                 print(f"  model round: {model_info.get('model_round')}")
@@ -326,7 +355,7 @@ def evaluate_heldout_all_sites(
                 model_family=model_family,
                 evaluator=evaluation_module,
                 model_info=model_info,
-                csv_path=heldout_csv,
+                csv_path=csv_path,
                 site_id=site_id,
                 model_type=model_type,
                 dataset_name=dataset_name,
@@ -342,48 +371,58 @@ def evaluate_heldout_all_sites(
             metrics["model_kind"] = model_info.get("model_kind")
             metrics["loaded_from"] = model_info.get("loaded_from", pd.NA)
             metrics["loaded_best_model"] = model_info.get("loaded_best_model", False)
+            metrics["standardisation"] = standardisation
+            metrics["scaler_params"] = scaler_path
             rows.append(metrics)
 
     return pd.DataFrame(rows)
 
 
-
-def evaluate_central_pooled_test(
-    *, model_family, prepare_input_module, evaluation_module,
-    central_results_dir, central_model, output_dir,
-    label_col=None, verbose=True,
+def evaluate_central_pooled(
+    *,
+    model_family,
+    evaluation_module,
+    fl_site_results_dirs,
+    site_ids,
+    central_model,
+    output_dir,
+    dataset_name,
+    results_root_dir=None,
+    label_col=None,
+    verbose=True,
 ):
-    """Evaluate the centralised model once on its existing pooled test partition."""
-    pooled_csv = prepare_input_module.get_test_partition_csv(central_results_dir)
+    """
+    Pooled held-out performance of the centralised model: all sites' held-out records combined,
+    standardised with the pooled training mean/SD (the centralised model's own scaler), scored once.
+    Returns (one-row pooled metrics, per-site rows of that pass). The per-site rows are written to
+    central_pooled_evaluation/ for reference; the site-level tables use evaluate_heldout_all_sites.
+    """
+    out_dir = Path(output_dir) / "central_pooled_evaluation"
+    rows = []
+    for site_id in site_ids:
+        fl_site_dir = site_dir_from_root_or_map(results_root_dir, site_id, path_map=fl_site_results_dirs)
+        csv_path = central_input.write_central_heldout_csv(
+            site_dir=fl_site_dir,
+            scaler=central_model["scaler"],
+            out_csv=out_dir / f"site_{site_id}_heldout_pooled_standardised.csv",
+        )
+        metrics = _evaluate_one_model(
+            model_family=model_family, evaluator=evaluation_module, model_info=central_model,
+            csv_path=csv_path, site_id=site_id, model_type="central", dataset_name=dataset_name,
+            output_dir=out_dir, best_round=central_model.get("best_round"), label_col=label_col,
+            verbose=False,
+        )
+        metrics["standardisation"] = central_input.STANDARDISATION_CENTRAL
+        metrics["scaler_params"] = central_model["scaler"]["path"]
+        rows.append(metrics)
+    by_site = pd.DataFrame(rows)
+    by_site.to_csv(out_dir / "site_rows_pooled_standardisation.csv", index=False)
+    pooled = central_input.pooled_central_metrics(by_site, output_dir=out_dir, dataset_name=dataset_name)
     if verbose:
-        print(f"\nEvaluating centralised model on pooled test partition: {pooled_csv}")
-
-    metrics = _evaluate_one_model(
-        model_family=model_family,
-        evaluator=evaluation_module,
-        model_info=central_model,
-        csv_path=pooled_csv,
-        site_id="pooled",
-        model_type="central",
-        dataset_name="pooled_test",
-        output_dir=output_dir,
-        label_col=label_col,
-        verbose=verbose,
-    )
-    metrics["model_round"] = central_model.get("model_round")
-    metrics["best_round"] = central_model.get("best_round", metrics.get("best_round", pd.NA))
-    metrics["best_epoch"] = central_model.get("best_epoch", pd.NA)
-    metrics["best_iteration"] = central_model.get("best_iteration", pd.NA)
-    metrics["model_kind"] = central_model.get("model_kind")
-    metrics["loaded_from"] = central_model.get("loaded_from", pd.NA)
-    metrics["loaded_best_model"] = central_model.get("loaded_best_model", False)
-
-    pooled_df = pd.DataFrame([metrics])
-    pooled_out = Path(output_dir) / "heldout_central_pooled_test_metrics.csv"
-    pooled_df.to_csv(pooled_out, index=False)
-    if verbose:
-        print(f"Pooled centralised test metrics saved to: {pooled_out}")
-    return pooled_df, pooled_out
+        r = pooled.iloc[0]
+        print(f"\nCentralised model, pooled held-out (n={int(r['n'])}, pooled training mean/SD): "
+              f"AUC {r['auc']:.4f}, Brier {r['brier']:.4f}, AUPRC {r['auprc']:.4f}")
+    return pooled, by_site
 
 
 def split_results_by_model_type(results_df):
@@ -461,14 +500,17 @@ def run_analysis(
     age_col="age",
     sex_col="sex",
     raw_csv_by_site=None,
+    reuse_saved_strata=False,
     stratified_analysis=False,
     leave_site_out_analysis=False,
     leave_site_out_runs=None,
     fl_site_results_dirs,
     server_results_dir,
     central_results_dir,
+    central_scaler_params=None,
+    central_site_standardisation="site",
+    central_pooled_results_df=None,
     local_results_dirs,
-    central_pooled_results_df=None,  # Deprecated: computed from central test partition.
     best_round=None,
     results_root_dir=None,
     label_col=None,
@@ -491,6 +533,26 @@ def run_analysis(
     local models on held-out data, optionally performs secondary, stratified,
     leave-site-out, and timing analyses, and generates CSV, figure, and Word
     report outputs.
+
+    central_scaler_params:
+        Optional path to the centralised run's scaler_params.json. By default it is read from
+        central_results_dir/partitions. Required for runs that saved no partitions (the
+        centralised logistic regression runs: use the centralised MLP run's scaler, which was
+        fitted on the same data and split).
+
+    central_site_standardisation:
+        "site" (default): at each site the centralised model is given the site's held-out records
+        standardised with the site's training mean/SD, the same input as the local and FL models
+        (also in the stratified and leave-site-out analyses). "model": the centralised model's own
+        training mean/SD. The pooled result always uses the pooled training mean/SD.
+
+    reuse_saved_strata:
+        Stratified analysis only. If True, use the stratum files already saved in each FL
+        site's partitions/stratified folder instead of rebuilding them from raw_csv_by_site.
+
+    central_pooled_results_df:
+        No longer used. The pooled held-out performance of the centralised model is computed
+        from the combined site-level held-out records (see functions/common/central_input.py).
     """
     model_family = _normalise_model_family(model_family, algorithm_name)
     modules = _load_family_modules(model_family)
@@ -554,6 +616,18 @@ def run_analysis(
         dropout=dropout,
         device=device,
     )
+    central_model["scaler"] = central_input.load_central_scaler(
+        central_results_dir,
+        central_scaler_params,
+    )
+
+    if central_site_standardisation not in CENTRAL_SITE_STANDARDISATION:
+        raise ValueError(f"central_site_standardisation must be one of {CENTRAL_SITE_STANDARDISATION}.")
+    if central_pooled_results_df is not None:
+        print(
+            "\nNote: central_pooled_results_df is ignored. The pooled held-out performance of "
+            "the centralised model is computed from all sites' held-out records combined."
+        )
     local_models = _load_local_models(
         model_family,
         loaders,
@@ -578,6 +652,8 @@ def run_analysis(
         print(f"  round={central_model.get('model_round')}")
         print(f"  best_epoch={central_model.get('best_epoch')}")
         print(f"  best_iteration={central_model.get('best_iteration')}")
+        print(f"  site-level input: {'site training mean/SD' if central_site_standardisation == 'site' else central_input.STANDARDISATION_CENTRAL}; "
+              f"pooled input: {central_model['scaler']['path']}")
         print(f"\nLoaded primary common server GLOBAL {model_family.upper()} model:")
         print(f"  path={primary_fl_model['model_path']}")
         print(f"  kind={primary_fl_model.get('model_kind')}")
@@ -590,19 +666,6 @@ def run_analysis(
                 f"best_epoch={model_info.get('best_epoch')}, "
                 f"best_iteration={model_info.get('best_iteration')})"
             )
-    # Evaluate the centralised model on the already-pooled central test set.
-    
-    central_pooled_results_df, central_pooled_metrics_out = evaluate_central_pooled_test(
-        model_family=model_family,
-        prepare_input_module=prepare_input_module,
-        evaluation_module=evaluation_module,
-        central_results_dir=central_results_dir,
-        central_model=central_model,
-        output_dir=output_dir,
-        label_col=label_col,
-        verbose=verbose,
-    )
-
     primary_results_df = evaluate_heldout_all_sites(
         model_family=model_family,
         prepare_input_module=prepare_input_module,
@@ -616,6 +679,7 @@ def run_analysis(
         output_dir=output_dir,
         dataset_name="primary_heldout",
         label_col=label_col,
+        central_site_standardisation=central_site_standardisation,
         verbose=verbose,
     )
 
@@ -627,6 +691,23 @@ def run_analysis(
     fl_site_results_df = primary_split["fl_site"]
     central_results_df = primary_split["central"]
     local_results_df = primary_split["local"]
+
+    # Pooled held-out performance of the centralised model: all sites' held-out records
+    # combined, standardised with the pooled training mean/SD.
+    central_pooled_results_df, _ = evaluate_central_pooled(
+        model_family=model_family,
+        evaluation_module=evaluation_module,
+        fl_site_results_dirs=fl_site_results_dirs,
+        site_ids=site_ids,
+        central_model=central_model,
+        output_dir=output_dir,
+        dataset_name="primary_heldout",
+        results_root_dir=results_root_dir,
+        label_col=label_col,
+        verbose=verbose,
+    )
+    central_pooled_out = output_dir / "heldout_primary_central_pooled_metrics.csv"
+    central_pooled_results_df.to_csv(central_pooled_out, index=False)
 
     if secondary_analysis:
         secondary_fl_models_by_site = _load_secondary_fl_models(
@@ -661,6 +742,7 @@ def run_analysis(
             output_dir=output_dir,
             dataset_name="secondary_heldout",
             label_col=label_col,
+            central_site_standardisation=central_site_standardisation,
             verbose=verbose,
         )
         secondary_output_paths, secondary_split, secondary_rounds_df = save_secondary_heldout_outputs(
@@ -692,6 +774,7 @@ def run_analysis(
             best_round=best_round,
             central_booster=central_model["booster"],
             central_model_path=central_model["model_path"],
+            central_scaler=central_model["scaler"],
             local_models=local_models,
             fl_booster=primary_fl_model["booster"],
             fl_model_path=primary_fl_model["model_path"],
@@ -699,6 +782,8 @@ def run_analysis(
             age_col=age_col,
             sex_col=sex_col,
             raw_csv_by_site=raw_csv_by_site,
+            reuse_saved_strata=reuse_saved_strata,
+            central_site_standardisation=central_site_standardisation,
             verbose=verbose,
         )
         stratified_results_df = stratified_outputs["stratified_results_df"]
@@ -719,6 +804,7 @@ def run_analysis(
             leave_site_out_runs=leave_site_out_runs,
             primary_results_df=primary_results_df,
             output_dir=output_dir,
+            central_site_standardisation=central_site_standardisation,
             verbose=verbose,
         )
         leave_site_out_summary_df = leave_site_out_outputs["leave_site_out_summary_df"]
@@ -826,6 +912,7 @@ def run_analysis(
 
     if verbose:
         print(f"\nPrimary held-out metrics saved to:\n{primary_output_paths['primary_metrics_out']}")
+        print(f"\nCentralised model pooled held-out metrics saved to:\n{central_pooled_out}")
         print(f"\nCombined primary held-out metrics saved to:\n{primary_output_paths['combined_metrics_out']}")
         if secondary_analysis:
             print(f"\nSecondary held-out metrics saved to:\n{secondary_output_paths['secondary_metrics_out']}")
@@ -850,7 +937,6 @@ def run_analysis(
 
     "primary_results_df": primary_results_df,
     "central_pooled_results_df": central_pooled_results_df,
-    "central_pooled_metrics_out": central_pooled_metrics_out,
     "secondary_results_df": secondary_results_df,
 
     "paired_within_site_df": paired_within_site_df,

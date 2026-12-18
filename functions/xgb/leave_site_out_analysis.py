@@ -13,6 +13,7 @@ from functions.common.path_config import (
     site_dir_from_root_or_map,
     site_sort_key,
 )
+from functions.common import central_input
 
 
 def _normalize_leave_site_out_runs(leave_site_out_runs):
@@ -27,6 +28,7 @@ def _normalize_leave_site_out_runs(leave_site_out_runs):
             "A": {
                 "server_results_dir": "...",
                 "central_results_dir": "...",
+                "central_scaler_params": "...",  # optional; default: central_results_dir/partitions
                 "best_round": 51,  # optional if fl_site_results_dirs provided
                 "fl_site_results_dirs": {
                     "B": "...included site B run folder...",
@@ -238,6 +240,7 @@ def run_leave_site_out_analysis(
     leave_site_out_runs,
     primary_results_df,
     output_dir,
+    central_site_standardisation="site",
     verbose=True,
 ):
 
@@ -293,6 +296,31 @@ def run_leave_site_out_analysis(
             print(f"Leave-site-out selected best round: {lso_best_round}")
 
         lso_central_model = load_central_xgb(central_results_dir)
+        lso_central_scaler = central_input.load_central_scaler(
+            central_results_dir,
+            cfg.get("central_scaler_params"),
+        )
+
+        # The excluded site's held-out records. central_site_standardisation="site" (default):
+        # standardised with the excluded site's own training mean/SD, the same input as the
+        # leave-site-out FL model. "model": the leave-site-out centralised model's own training
+        # mean/SD (the other sites' combined training data).
+        if central_site_standardisation == "model":
+            excluded_site_dir = site_dir_from_root_or_map(
+                primary_results_root_dir,
+                excluded_site_id,
+                path_map=primary_fl_site_results_dirs,
+            )
+            central_heldout_csv = central_input.write_central_heldout_csv(
+                site_dir=excluded_site_dir,
+                scaler=lso_central_scaler,
+                out_csv=output_dir / central_input.CENTRAL_INPUT_DIR
+                / f"site_{excluded_site_id}_heldout_leave_site_out_central_standardised.csv",
+            )
+            central_standardisation = central_input.STANDARDISATION_CENTRAL
+        else:
+            central_heldout_csv = heldout_csv
+            central_standardisation = central_input.STANDARDISATION_SITE
 
         lso_fl_model = load_fl_xgb(
             server_results_dir=server_results_dir,
@@ -302,7 +330,7 @@ def run_leave_site_out_analysis(
         central_metrics = evaluate_model_on_csv(
             booster=lso_central_model["booster"],
             model_path=lso_central_model["model_path"],
-            csv_path=heldout_csv,
+            csv_path=central_heldout_csv,
             site_id=excluded_site_id,
             model_type="central_leave_site_out",
             dataset_name="leave_site_out",
@@ -320,6 +348,7 @@ def run_leave_site_out_analysis(
             "loaded_from",
             "central_results_dir",
         )
+        central_metrics["standardisation"] = central_standardisation
 
         leave_site_out_rows.append(central_metrics)
 
@@ -344,6 +373,7 @@ def run_leave_site_out_analysis(
             "loaded_from",
             "server_results_dir",
         )
+        fl_metrics["standardisation"] = central_input.STANDARDISATION_SITE
 
         leave_site_out_rows.append(fl_metrics)
 

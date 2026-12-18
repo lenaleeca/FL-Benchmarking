@@ -245,6 +245,16 @@ def _get_mapping_value(mapping, site_id, mapping_name):
 
 
 def load_central_lr(central_results_dir, *, device="cpu", **kwargs):
+    """central_results_dir: the model file itself (.pt, with iteration_<i> in its name) or a run
+    folder with best_iteration.json."""
+    path = Path(central_results_dir)
+    if path.is_file():
+        match = re.search(r"iteration_(\d+)", path.name)
+        info = _load_lr_model(path, model_name=f"central_model_file_{path.stem}", device=device)
+        info.update({"model_round": None, "best_round": None,
+                     "best_iteration": int(match.group(1)) if match else None, "model_kind": "LOCAL",
+                     "loaded_from": "central_model_file", "loaded_best_model": True})
+        return info
     return _load_best_iteration_model_info(
         central_results_dir,
         kind="LOCAL",

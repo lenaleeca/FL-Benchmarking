@@ -263,13 +263,25 @@ def load_central_xgb(central_results_dir):
     """
     Central XGB model.
 
-    Load the saved *_BEST_round*.json model, for example:
+    central_results_dir is either the model file itself (.json), or a run folder with the saved
+    *_BEST_round*.json model, for example:
         site-aa68-01_xgb_hist_agg_BEST_round.json
 
     If best_round.json exists, its best_round value is stored in:
         model_round
         best_round
     """
+    path = Path(central_results_dir)
+    if path.is_file():
+        return {
+            "booster": _load_xgb_model(path),
+            "model_path": path,
+            "model_round": None,
+            "best_round": None,
+            "model_kind": "BEST",
+            "loaded_from": "central_model_file",
+            "loaded_best_model": True,
+        }
     return _load_best_model_info(
         central_results_dir,
         kind="BEST",

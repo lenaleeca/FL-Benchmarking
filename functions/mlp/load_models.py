@@ -274,6 +274,16 @@ def _load_best_epoch_model_info(folder, *, kind, loaded_from=None, dropout=0.0, 
     return model_info
 
 def load_central_mlp(central_results_dir, *, dropout=0.0, device="cpu"):
+    """central_results_dir: the model file itself (.pt, with epoch_<e> in its name) or a run
+    folder with best_epoch.json."""
+    path = Path(central_results_dir)
+    if path.is_file():
+        match = re.search(r"epoch_(\d+)", path.name)
+        info = _load_mlp_model(path, model_name=f"central_model_file_{path.stem}", dropout=dropout, device=device)
+        info.update({"model_round": None, "best_round": None,
+                     "best_epoch": int(match.group(1)) if match else None, "model_kind": "LOCAL",
+                     "loaded_from": "central_model_file", "dropout": dropout})
+        return info
     return _load_best_epoch_model_info(
         central_results_dir,
         kind="LOCAL",

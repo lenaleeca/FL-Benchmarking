@@ -1762,8 +1762,11 @@ def save_analysis_report_to_word(
             doc.add_paragraph(
                 "Values for Local and FL are median (range) across "
                 "site-specific held-out performance estimates. "
-                "The Centralised row reports performance from applying "
-                "the centralised model to the pooled site-level held-out test partition."
+                "The Centralised row reports pooled held-out performance on all "
+                "sites' held-out records combined, standardised using the pooled "
+                "training mean and SD. "
+                "Site-level centralised performance is evaluated using "
+                "the corresponding site's training mean and SD (site standardisation). "
             )
 
             cross_site_summary_df = (
@@ -1875,7 +1878,7 @@ def save_analysis_report_to_word(
             site_sample_sizes=site_sample_sizes,
             heading=(
                 "Figure 1. Site-specific validation AUC across "
-                "the communication rounds with a single selected "
+                "the communication rounds with a selected "
                 "common best round"
             ),
             **val_auc_plot_kwargs,
@@ -2064,7 +2067,12 @@ def save_analysis_report_to_word(
                 doc.add_paragraph(
                     "Values are median (range) across site-specific held-out "
                     "performance estimates. The FL row uses each site's "
-                    "own selected best round."
+                    "own selected best round. "
+                    "The Centralised row reports pooled held-out performance on all "
+                    "sites' held-out records combined, standardised using the pooled "
+                    "training mean and SD. "
+                    "Site-level centralised performance is evaluated using "
+                    "the corresponding site's training mean and SD (site standardisation). "
                 )
 
                 secondary_summary_df = (
