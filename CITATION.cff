@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this code, please cite the manuscript and this archive."
 title: "FL-Benchmarking: analysis code for the federated, centralised and local learning benchmark"
 version: 1.1.0
-date-released: 2026-12-17
+date-released: 2026-12-18
 license: Apache-2.0
 repository-code: "https://github.com/lenaleeca/FL-Benchmarking"
 authors:
